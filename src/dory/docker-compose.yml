@@ -1,0 +1,288 @@
+# ============================================================
+# dory v0.45.1 for TOS 7 (#1133)
+# - Upstream: https://github.com/dorylab/dory
+#   (Apache-2.0; LICENSE at tag v0.45.1, commit
+#   3cc9b24cf8ba737dd73ecc4bd0db4c523f521a2a: 11,357 B,
+#   sha256 c71d239df91726fc519c6eb72d318ec65820627232b2f
+#   796219e87dcf35d0ab4, the canonical Apache-2.0 text.
+#   See research/terramaster-apps-1133.md section 2.)
+#   Dory is a self-hosted data workspace (SQL client,
+#   notebooks, knowledge, reports). README: "No sign-up is
+#   required. On the sign-in page, select Try Dory without
+#   an account." (guest entry, see section 5).
+# - Image: dorylab/dory:v0.45.1 on Docker Hub. Measured
+#   via the Hub + registry APIs on 2026-12-30:
+#   amd64 242,489,894 B
+#   sha256:e7381f9388e68f32d7e67c4970e7c59ac636926e6effc8561704af55796d8c16,
+#   arm64 236,424,790 B
+#   sha256:b81abd05caa32ebfa79713392fa8390637242f34407839d8b98aac11c08303ba;
+#   manifest index
+#   sha256:37003cd350f1fb229ed867995fc52e619713362e4873c7dfdebd7887c0beb7a7.
+#   The version tag v0.45.1 is pinned; latest is a
+#   different, newer build (v0.46.0, pushed 2026-12-29
+#   16:37 UTC) and is NOT used. The image config (both
+#   arches) says User 'node', WorkingDir '/app',
+#   Entrypoint ['docker-entrypoint.sh'] (the stock Node
+#   image entrypoint), Cmd ['sh', '-c', 'node
+#   dist-scripts/bootstrap.mjs && exec node
+#   apps/web/server.js'], ExposedPorts 3000/tcp only,
+#   Volumes none, Healthcheck none, Env
+#   NODE_ENV=production, HOSTNAME=0.0.0.0, PORT=3000,
+#   DORY_RUNTIME=docker,
+#   NEXT_PUBLIC_DORY_RUNTIME=docker,
+#   DORY_APPS_STORAGE_DIR=/app/localdata/apps,
+#   POSTGRES_MIGRATIONS_DIR=/app/postgres-migrations,
+#   Labels revision=3cc9b24cf8ba737dd73ecc4bd0db4c523f521a2a
+#   (= the tag commit), version=v0.45.1, licenses
+#   Apache-2.0, source=https://github.com/dorylab/dory.
+#   No DB_TYPE / DATABASE_URL in the image env, so the
+#   PGlite default applies (see the DB note below).
+# - License: Apache-2.0 (AppSpec license_name; the image
+#   label agrees).
+# - DB: the image contains NO Postgres server (the runner
+#   stage installs only tzdata and ca-certificates). The
+#   upstream compose runs a separate postgres:17-alpine
+#   service with DB_TYPE=postgres, but that is one
+#   deployment choice, not a requirement: the app defaults
+#   to embedded PGlite (packages/database/src/provider.ts:
+#   DB_TYPE unset -> 'pglite'; apps/web/.env.example:
+#   "Default uses embedded PGLite with persistent volume",
+#   DB_TYPE=pglite, PGLITE_DB_PATH=/data/dory; the
+#   bootstrap runs pglite migrations before the server
+#   listens). This package therefore runs SINGLE-CONTAINER
+#   in PGlite mode: DB_TYPE=pglite,
+#   PGLITE_DB_PATH=/data/dory, no DATABASE_URL, no
+#   Postgres sidecar (there is no multi-service TOS
+#   package precedent in src/).
+# - Ports: single public port. The app listens only on
+#   TCP 3000 (MCP is served as /api/mcp on the same port;
+#   the documented 3318 is Desktop/local runtime only;
+#   the app host uses a Unix socket, and is disabled
+#   here). Host port 19750 as re-assigned by the coordinator
+#   (2026-12-30 04:xx JST): 19748 was double-assigned
+#   (MinIO/Silo #1131's web console uses host_port=19748 in
+#   tos_pipeline.py, compose 19748:9001), so Dory moved to
+#   19750 (freed when #1135 planning-poker was rejected;
+#   19749 is LazyBackup #1134). See research section 8,
+#   condition 1 (resolved).
+# - Non-root: the image runs as USER node (uid 1000 in
+#   node:24-bookworm-slim; bootcheck Phase D confirms via
+#   the rootfs /etc/passwd). This package makes it
+#   explicit with user "1000:1000". No root_exemption is
+#   needed: root is avoided, so V1 does not apply.
+#   cap_add is not needed (no privileged ports, no
+#   capabilities).
+# - Auth (research section 5, design B, corrected by bootcheck
+#   wave266 run 4): the stock better-auth setup would break LAN
+#   plain-HTTP use if left at defaults -- the LAN-IP origin is
+#   not in Dory's trustedOrigins (localhost / 127.0.0.1 / dory://
+#   only), so real-browser auth POSTs from
+#   http://<LAN-IP>:19750 get 403 INVALID_ORIGIN. That is fixed
+#   with TRUSTED_ORIGINS set to private-LAN wildcards
+#   (192.168/10/172.16-31). The wildcard is a deliberate CSRF
+#   trade-off for LAN-only use; IPv6 LAN origins are not
+#   covered. BETTER_AUTH_URL=http://localhost:3000 (NOT the
+#   access URL) pins the base URL deterministically; without it
+#   better-auth warns "Base URL is not set" and derives the
+#   origin from the incoming request. It is NOT the switch for
+#   the Secure flag: better-auth derives Secure from the request
+#   protocol, so over plain HTTP the session cookie is
+#   non-Secure whether or not BETTER_AUTH_URL is set (verified
+#   in bootcheck Phase G, control included, with
+#   NODE_ENV=production). Bootcheck Phase G proves the
+#   behaviours (LAN origin 200 + no Secure flag, public origin
+#   403, demo endpoint 404, control cookie stays non-Secure).
+# - Email verification is OFF
+#   (NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION=false): with
+#   no mail provider configured, the default (on) would
+#   make email sign-up throw in sendEmail. Guest entry
+#   ("Try Dory without an account") remains the primary
+#   path. The demo sign-in is unavailable in docker mode
+#   (upstream returns 404), so there are no fixed demo
+#   credentials.
+# - AI is OFF: no DORY_AI_API_KEY is set, so Copilot/AI
+#   features are disabled. No OAuth/Stripe/Langfuse/
+#   PostHog keys are set. The App Center is disabled
+#   (DORY_APPS_ENABLED=false): no catalog is fetched and
+#   no remote apps are installed (upstream README documents
+#   this switch). The Vercel Analytics component is
+#   present in the web UI but its script is served by
+#   Vercel's platform and 404s in self-hosted mode, so no
+#   beacon is expected to leave the NAS (bootcheck
+#   Phase G confirms).
+# - Secrets: BETTER_AUTH_SECRET and DS_SECRET_KEY are
+#   generated on first boot by the wrapper into
+#   /data/.dory-secrets/ (dir 700, files 600) and fail
+#   closed on wrong length. better-auth rejects its
+#   default secret in production, and DS_SECRET_KEY must
+#   decode to exactly 32 bytes (an unset key is ephemeral
+#   per process, which would make stored connection
+#   passwords undecryptable after a restart). Deleting the
+#   files regenerates new secrets (sessions invalidate;
+#   stored connection passwords become undecryptable).
+#   See research section 4.
+# - D18: both mounts are touch-probed. A mount that is
+#   not writable falls back to a live dir under
+#   /tmp/dory-live/ (data there does NOT survive a
+#   container recreation; readable existing secret files
+#   are imported file-by-file). A fallback start is
+#   logged as WARNING.
+# - Healthcheck: the upstream compose form (node fetch to
+#   /healthz, which rewrites to /api/health and returns
+#   {ok:true, service:'dory'} without touching the DB).
+#   start_period 120s is provisional; the bootcheck
+#   measures first-boot time and corrects it.
+# - Volumes: /data holds PGlite data + secrets +
+#   artifacts; /app/localdata holds local files + apps
+#   storage. /tmp is NOT bind-mounted (the live dir and
+#   the import temp live there).
+# ============================================================
+
+version: "3.8"
+
+services:
+  __APP_ID__:
+    image: dorylab/dory:v0.45.1
+    container_name: __APP_ID__
+    restart: unless-stopped
+    stop_grace_period: 60s
+    user: "1000:1000"
+    environment:
+      - TZ=UTC
+      - HOME=/tmp
+      - DB_TYPE=pglite
+      - PGLITE_DB_PATH=/data/dory
+      - DORY_LOCAL_FILES_STORAGE_DIR=/app/localdata/local-files
+      - DORY_ARTIFACTS_STORE=filesystem
+      - DORY_ARTIFACTS_FILESYSTEM_DIR=/data/artifacts
+      - DORY_IMPORT_TEMP_DIR=/tmp/dory-import
+      - DORY_APPS_ENABLED=false
+      - NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION=false
+      - BETTER_AUTH_URL=http://localhost:3000
+      - TRUSTED_ORIGINS=http://192.168.*.*:*,http://10.*.*.*:*,http://172.16.*.*:*,http://172.17.*.*:*,http://172.18.*.*:*,http://172.19.*.*:*,http://172.20.*.*:*,http://172.21.*.*:*,http://172.22.*.*:*,http://172.23.*.*:*,http://172.24.*.*:*,http://172.25.*.*:*,http://172.26.*.*:*,http://172.27.*.*:*,http://172.28.*.*:*,http://172.29.*.*:*,http://172.30.*.*:*,http://172.31.*.*:*
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/data
+      - /Volume1/DockerAppData/__APP_ID__/localdata:/app/localdata
+    # Port re-assigned 19748 -> 19750 by the coordinator
+    # (2026-12-30 04:xx JST): 19748 is MinIO/Silo #1131's
+    # web console. See the header note and research
+    # section 8, condition 1 (resolved).
+    ports:
+      - "19750:3000"
+    # Wrapper entrypoint (sh -c: the image is
+    # node:24-bookworm-slim, so /bin/sh exists; there is
+    # no tini in the image).
+    # It (1) touch-probes writability of /data and
+    # /app/localdata, (2) when a mount is not writable,
+    # redirects that mount to a live dir under
+    # /tmp/dory-live/ (D18; data in the live dir does not
+    # survive a container recreation), importing readable
+    # existing secret files file-by-file with chmod 600
+    # right after the copy, (3) records the effective
+    # dirs in /tmp/dory-datadir and /tmp/dory-localdata
+    # for diagnostics, (4) generates random
+    # BETTER_AUTH_SECRET (64 hex chars) and DS_SECRET_KEY
+    # (base64 of 32 bytes) on first boot into
+    # .dory-secrets/ (dir 700, files 600) and fails closed
+    # if generation produces the wrong length or the key
+    # does not decode to 32 bytes (never start with an
+    # ephemeral/default secret), (5) points the PGlite
+    # data dir, the artifacts dir and the local-files
+    # dirs at the effective mounts, (6) then runs the
+    # stock CMD's two steps directly: node
+    # dist-scripts/bootstrap.mjs (PGlite migrations) and
+    # exec node apps/web/server.js. The stock Node
+    # docker-entrypoint.sh is skipped: it only execs its
+    # arguments, so skipping it loses nothing. No sed is
+    # used in the wrapper (the YAML double-quoted-scalar
+    # sed `a\\` trap of 2026-12-27 cannot fire).
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        # WRAPPER-BEGIN
+        set -u
+        DATADIR="/data"
+        LOCALDIR="/app/localdata"
+        LIVEDIR="/tmp/dory-live"
+        if touch "$DATADIR/.dory-write-probe" 2>/dev/null; then
+          rm -f "$DATADIR/.dory-write-probe"
+        else
+          echo "[dory-wrapper] WARNING: /data is not writable (TOS appdata root-owned?); using live dir /tmp/dory-live/data -- data stored there will NOT survive a container recreation" >&2
+          mkdir -p "$LIVEDIR/data"
+          if [ -d "/data/.dory-secrets" ]; then
+            mkdir -p "$LIVEDIR/data/.dory-secrets"
+            for f in better-auth-secret ds-secret-key; do
+              if [ -f "/data/.dory-secrets/$f" ] && [ -r "/data/.dory-secrets/$f" ]; then
+                cp "/data/.dory-secrets/$f" "$LIVEDIR/data/.dory-secrets/$f" 2>/dev/null && chmod 600 "$LIVEDIR/data/.dory-secrets/$f" 2>/dev/null || echo "[dory-wrapper] WARNING: could not import /data/.dory-secrets/$f" >&2
+              elif [ -f "/data/.dory-secrets/$f" ]; then
+                echo "[dory-wrapper] WARNING: /data/.dory-secrets/$f exists but is not readable -- a new secret will be generated for this start (sessions invalidated)" >&2
+              fi
+            done
+            chmod -R u+w "$LIVEDIR/data/.dory-secrets" 2>/dev/null || true
+          fi
+          chmod -R u+w "$LIVEDIR/data" 2>/dev/null || true
+          DATADIR="$LIVEDIR/data"
+        fi
+        if touch "$LOCALDIR/.dory-write-probe" 2>/dev/null; then
+          rm -f "$LOCALDIR/.dory-write-probe"
+        else
+          echo "[dory-wrapper] WARNING: /app/localdata is not writable (TOS appdata root-owned?); using live dir /tmp/dory-live/localdata -- data stored there will NOT survive a container recreation" >&2
+          mkdir -p "$LIVEDIR/localdata"
+          chmod -R u+w "$LIVEDIR/localdata" 2>/dev/null || true
+          LOCALDIR="$LIVEDIR/localdata"
+        fi
+        echo "$DATADIR" > /tmp/dory-datadir
+        echo "$LOCALDIR" > /tmp/dory-localdata
+        SECRETS_DIR="$DATADIR/.dory-secrets"
+        mkdir -p "$SECRETS_DIR"
+        chmod 700 "$SECRETS_DIR" 2>/dev/null || true
+        if [ ! -s "$SECRETS_DIR/better-auth-secret" ]; then
+          if ! head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$SECRETS_DIR/better-auth-secret"; then
+            echo "[dory-wrapper] FATAL: could not generate BETTER_AUTH_SECRET" >&2
+            exit 1
+          fi
+          chmod 600 "$SECRETS_DIR/better-auth-secret" 2>/dev/null || true
+        fi
+        BETTER_AUTH_SECRET="$(cat "$SECRETS_DIR/better-auth-secret" 2>/dev/null || true)"
+        if [ "${#BETTER_AUTH_SECRET}" -ne 64 ]; then
+          echo "[dory-wrapper] FATAL: BETTER_AUTH_SECRET has wrong length (expected 64 hex chars)" >&2
+          exit 1
+        fi
+        if [ ! -s "$SECRETS_DIR/ds-secret-key" ]; then
+          if ! head -c 32 /dev/urandom | base64 | tr -d '\n' > "$SECRETS_DIR/ds-secret-key"; then
+            echo "[dory-wrapper] FATAL: could not generate DS_SECRET_KEY" >&2
+            exit 1
+          fi
+          chmod 600 "$SECRETS_DIR/ds-secret-key" 2>/dev/null || true
+        fi
+        DS_SECRET_KEY="$(cat "$SECRETS_DIR/ds-secret-key" 2>/dev/null || true)"
+        DS_LEN="$(printf '%s' "$DS_SECRET_KEY" | base64 -d 2>/dev/null | wc -c | tr -d ' ')"
+        if [ "$DS_LEN" != "32" ]; then
+          echo "[dory-wrapper] FATAL: DS_SECRET_KEY does not decode to 32 bytes" >&2
+          exit 1
+        fi
+        export BETTER_AUTH_SECRET
+        export DS_SECRET_KEY
+        export PGLITE_DB_PATH="$DATADIR/dory"
+        export DORY_ARTIFACTS_FILESYSTEM_DIR="$DATADIR/artifacts"
+        export DORY_LOCAL_FILES_STORAGE_DIR="$LOCALDIR/local-files"
+        export DORY_APPS_STORAGE_DIR="$LOCALDIR/apps"
+        echo "[dory-wrapper] effective data dir: $DATADIR"
+        echo "[dory-wrapper] effective localdata dir: $LOCALDIR"
+        if ! node dist-scripts/bootstrap.mjs; then
+          echo "[dory-wrapper] FATAL: bootstrap (PGlite migrations) failed" >&2
+          exit 1
+        fi
+        exec node apps/web/server.js
+        # WRAPPER-END
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+x-app-meta:
+  web:
+    port: 19750
+    protocol: http
